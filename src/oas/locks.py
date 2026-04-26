@@ -2,6 +2,7 @@ import asyncio
 from pathlib import Path
 from typing import Dict
 
+
 class FileLock:
     _locks: Dict[Path, asyncio.Lock] = {}
     _global_lock = asyncio.Lock()

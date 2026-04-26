@@ -3,9 +3,11 @@ import asyncio
 from typing import Any, Dict
 from src.oas.events import EventManager, Event
 
+
 class SampleEvent(Event):
     type: str = "test.event"
     payload: Dict[str, Any]
+
 
 @pytest.mark.asyncio
 async def test_event_manager_dispatches_event():
@@ -16,24 +18,25 @@ async def test_event_manager_dispatches_event():
         received_events.append(event)
 
     manager.subscribe("test.event", subscriber)
-    
+
     # Start the event loop
     loop_task = asyncio.create_task(manager.start())
-    
+
     # Publish an event
     event = SampleEvent(payload={"data": "hello"})
     await manager.publish(event)
-    
+
     # Give some time for dispatch
     await asyncio.sleep(0.1)
-    
+
     assert len(received_events) == 1
     assert received_events[0].type == "test.event"
     assert received_events[0].payload["data"] == "hello"
-    
+
     # Cleanup
     await manager.stop()
     await loop_task
+
 
 @pytest.mark.asyncio
 async def test_event_manager_multiple_subscribers():
@@ -50,15 +53,16 @@ async def test_event_manager_multiple_subscribers():
 
     manager.subscribe("test.event", sub1)
     manager.subscribe("test.event", sub2)
-    
+
     loop_task = asyncio.create_task(manager.start())
     await manager.publish(SampleEvent(payload={}))
     await asyncio.sleep(0.1)
-    
+
     assert count == 2
-    
+
     await manager.stop()
     await loop_task
+
 
 @pytest.mark.asyncio
 async def test_event_manager_different_types():
@@ -68,21 +72,21 @@ async def test_event_manager_different_types():
 
     manager.subscribe("type.a", lambda e: events_a.append(e))
     manager.subscribe("type.b", lambda e: events_b.append(e))
-    
+
     loop_task = asyncio.create_task(manager.start())
-    
+
     class EventA(Event):
         type: str = "type.a"
 
     class EventB(Event):
         type: str = "type.b"
-    
+
     await manager.publish(EventA())
     await manager.publish(EventB())
     await asyncio.sleep(0.1)
-    
+
     assert len(events_a) == 1
     assert len(events_b) == 1
-    
+
     await manager.stop()
     await loop_task
