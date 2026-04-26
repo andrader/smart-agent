@@ -1,8 +1,22 @@
 import asyncio
 import logging
+import os
+import re
+from datetime import datetime
+from typing import Set, Dict, Any
+
+from prompt_toolkit import PromptSession
+from prompt_toolkit.patch_stdout import patch_stdout
+from rich.console import Console
+from rich.live import Live
+from rich.text import Text
+
 from copilot import CopilotClient
 from copilot.session import CopilotSession
 from src.oas.events import EventManager, Event
+from src.oas.ui.formatter import TUIFormatter
+from src.oas.ui.completer import OASCompleter
+from src.oas.ui.logger import TUILogHandler
 
 logger = logging.getLogger(__name__)
 
@@ -18,59 +32,179 @@ class TUIHandler:
         self.session = session
         self.event_manager = event_manager
         self._should_stop = False
+        self._active_agents: Set[str] = set()
+        self._tokens = 0
+        self._spinner_idx = 0
+        self._spin_chars = ["|", "/", "-", "\\"]
 
-        # Subscribe to assistant messages and subagent events
+        # UI Components
+        self.console = Console()
+        self.formatter = TUIFormatter()
+        self.completer = OASCompleter()
+        self.session_prompt = PromptSession(completer=self.completer)
+
+        # Logging integration
+        self.log_handler = TUILogHandler(self.console)
+        oas_logger = logging.getLogger("oas")
+        oas_logger.addHandler(self.log_handler)
+
+        # Subscriptions
         self.event_manager.subscribe("assistant.message", self.handle_assistant_message)
+        self.event_manager.subscribe("user.message", self.handle_user_message)
         self.event_manager.subscribe("subagent.started", self.handle_subagent_event)
         self.event_manager.subscribe("subagent.completed", self.handle_subagent_event)
         self.event_manager.subscribe("subagent.error", self.handle_subagent_event)
+        self.event_manager.subscribe("session.updated", self.handle_session_updated)
+
+        self._setup_session_bridge()
+
+    def _setup_session_bridge(self):
+        from copilot.generated.session_events import AssistantMessageData
+        
+        def on_session_event(event):
+            if isinstance(event.data, AssistantMessageData):
+                asyncio.create_task(self.event_manager.publish(Event(
+                    type="assistant.message",
+                    source="assistant",
+                    session_id=self.session.session_id,
+                    data={"content": event.data.content}
+                )))
+        
+        self.session.on(on_session_event)
+
+    def _get_bottom_toolbar(self):
+        spinner = self._spin_chars[self._spinner_idx % len(self._spin_chars)]
+        model = self.session.model if hasattr(self.session, "model") else "unknown"
+        cwd = os.path.basename(os.getcwd())
+        agents = f" | Agents: {', '.join(self._active_agents)}" if self._active_agents else ""
+        
+        return Text.assemble(
+            (f" {spinner} ", "bold cyan"),
+            (f"Model: {model} | ", "bold green"),
+            (f"Context: {self._tokens} tokens | ", "bold yellow"),
+            (f"CWD: {cwd}", "bold blue"),
+            (agents, "bold magenta")
+        )
+
+    async def _spinner_task(self):
+        while not self._should_stop:
+            self._spinner_idx += 1
+            # We don't need to manually refresh the toolbar if using prompt_toolkit's session
+            # but we need to trigger a redraw if we want it to animate while waiting for input.
+            # prompt_toolkit handles this if we pass the toolbar to prompt_async.
+            await asyncio.sleep(0.1)
+
+    async def handle_user_message(self, event: Event):
+        # Already handled in run loop for local TUI commands, 
+        # but we need to send to session if it's a real message.
+        content = event.data.get("content")
+        if content and not content.startswith("/"):
+            await self.session.send(content)
 
     async def handle_assistant_message(self, event: Event):
         content = event.data.get("content", "")
-        print(f"Assistant: {content}")
+        formatted = self.formatter.format_message("assistant", content)
+        self.console.print(formatted)
 
     async def handle_subagent_event(self, event: Event):
         agent_name = event.data.get("agent_name", "unknown")
+        if event.type == "subagent.started":
+            self._active_agents.add(agent_name)
+        else:
+            self._active_agents.discard(agent_name)
+        
         status = event.type.split(".")[-1]
-        print(f"[{agent_name}] {status}")
+        logger.info(f"Subagent {agent_name} {status}")
+
+    async def handle_session_updated(self, event: Event):
+        self._tokens = event.data.get("token_count", self._tokens)
+
+    def _resolve_file_tags(self, text: str) -> str:
+        # Match @path/to/file or @file
+        # We look for @ followed by non-whitespace characters
+        tags = re.findall(r"@(\S+)", text)
+        resolved_content = text
+        
+        for tag in tags:
+            file_path = tag
+            if os.path.exists(file_path) and os.path.isfile(file_path):
+                try:
+                    with open(file_path, "r") as f:
+                        content = f.read()
+                    resolved_content += f"\n\n--- File: {file_path} ---\n{content}\n---"
+                except Exception as e:
+                    logger.error(f"Failed to read file {file_path}: {e}")
+        
+        return resolved_content
 
     async def run(self):
-        logger.info("TUI starting...")
-        print("Welcome to OAS! Type 'exit' to quit.")
+        self.console.print("[bold blue]Welcome to OAS v2![/bold blue]")
+        self.console.print("Type [bold cyan]/exit[/bold cyan] to quit, [bold cyan]/debug[/bold cyan] to toggle logs.\n")
+        
+        # Start animation task
+        spinner_task = asyncio.create_task(self._spinner_task())
 
         while not self._should_stop:
             try:
-                # Check for UI elicitation capability
-                ui_caps = getattr(self.session, "capabilities", {}).get("ui", {})
-                if ui_caps.get("elicitation"):
-                    # Use Copilot SDK UI elicitation for input
-                    user_input = await self.session.ui.input("You: ")
-                else:
-                    # Fallback to standard input if UI elicitation is not supported
-                    # Note: input() is blocking, but in a local TUI this is often acceptable
-                    # for a single-threaded loop, though ideally we'd use an async alternative
-                    user_input = await asyncio.get_event_loop().run_in_executor(
-                        None, lambda: input("You: ")
+                with patch_stdout():
+                    user_input = await self.session_prompt.prompt_async(
+                        "You: ",
+                        bottom_toolbar=self._get_bottom_toolbar,
+                        refresh_interval=0.1
                     )
 
-                if not user_input or user_input.lower() in ["exit", "quit"]:
-                    self._should_stop = True
-                    break
+                if not user_input:
+                    continue
+
+                if user_input.startswith("/"):
+                    cmd = user_input.split()[0].lower()
+                    if cmd == "/exit":
+                        self._should_stop = True
+                        break
+                    elif cmd == "/debug":
+                        self.log_handler.enabled = not self.log_handler.enabled
+                        status = "enabled" if self.log_handler.enabled else "disabled"
+                        self.console.print(f"[dim]Debug mode {status}.[/dim]")
+                        continue
+                    elif cmd == "/clear":
+                        self.console.clear()
+                        continue
+                    elif cmd == "/models":
+                        # Placeholder for models list
+                        self.console.print("[dim]Available models: gpt-4.1, gpt-3.5-turbo[/dim]")
+                        continue
+
+                # Resolve file tags
+                final_content = self._resolve_file_tags(user_input)
 
                 # Publish user message event
                 event = Event(
                     type="user.message",
                     source="user",
                     session_id=self.session.session_id,
-                    data={"content": user_input},
+                    data={"content": final_content},
                 )
                 await self.event_manager.publish(event)
 
+            except EOFError:
+                self._should_stop = True
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.error(f"Error in TUI loop: {e}")
-                print(f"Error: {e}")
-                break
+                self.console.print(f"[bold red]Error:[/bold red] {e}")
 
-        logger.info("TUI stopped.")
+        spinner_task.cancel()
+        try:
+            await spinner_task
+        except asyncio.CancelledError:
+            pass
+
+        # Publish session ended event
+        await self.event_manager.publish(Event(
+            type="session.ended",
+            source="system",
+            session_id=self.session.session_id
+        ))
+        
+        self.console.print("[bold blue]Goodbye![/bold blue]")
