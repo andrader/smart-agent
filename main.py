@@ -22,7 +22,7 @@ async def main():
     # Initialize Core Components
     event_manager = EventManager()
     memory_manager = MemoryManager(db_url="sqlite+aiosqlite:///oas_memory.db")
-    await memory_manager.init_db()
+    await memory_manager.initialize_db()
 
     # Start Event Loop
     event_loop_task = asyncio.create_task(event_manager.start())
@@ -37,7 +37,11 @@ async def main():
 
     # Start Copilot Client and Session
     async with ClientManager() as client:
-        async with await client.create_session(model="gpt-4o") as session:
+        from copilot.session import PermissionHandler
+
+        async with await client.create_session(
+            model="gpt-4.1", on_permission_request=PermissionHandler.approve_all
+        ) as session:
             # Initialize TUI
             tui = TUIHandler(client, session, event_manager)
 
@@ -46,7 +50,7 @@ async def main():
 
     # Cleanup
     memory_cleaner.stop()
-    proactive_assistant.stop()
+    await proactive_assistant.stop()
     await event_manager.stop()
     await event_loop_task
 

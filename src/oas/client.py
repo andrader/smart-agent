@@ -13,8 +13,11 @@ class ClientManager:
         # Use provided token or fall back to environment variable
         self.github_token = github_token or os.environ.get("GITHUB_TOKEN")
 
-        # Initialize SubprocessConfig with the token
-        config = SubprocessConfig(github_token=self.github_token)
+        # Initialize SubprocessConfig with the token and explicit CLI path
+        config = SubprocessConfig(
+            github_token=self.github_token,
+            cli_path="/opt/homebrew/bin/copilot"
+        )
 
         # Initialize the CopilotClient
         self.client = CopilotClient(config=config)

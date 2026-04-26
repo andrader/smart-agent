@@ -40,8 +40,18 @@ class TUIHandler:
 
         while not self._should_stop:
             try:
-                # Use Copilot SDK UI elicitation for input
-                user_input = await self.session.ui.input("You: ")
+                # Check for UI elicitation capability
+                ui_caps = getattr(self.session, "capabilities", {}).get("ui", {})
+                if ui_caps.get("elicitation"):
+                    # Use Copilot SDK UI elicitation for input
+                    user_input = await self.session.ui.input("You: ")
+                else:
+                    # Fallback to standard input if UI elicitation is not supported
+                    # Note: input() is blocking, but in a local TUI this is often acceptable
+                    # for a single-threaded loop, though ideally we'd use an async alternative
+                    user_input = await asyncio.get_event_loop().run_in_executor(
+                        None, lambda: input("You: ")
+                    )
 
                 if not user_input or user_input.lower() in ["exit", "quit"]:
                     self._should_stop = True
