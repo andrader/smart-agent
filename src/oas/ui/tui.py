@@ -45,8 +45,8 @@ class TUIHandler:
 
         # Logging integration
         self.log_handler = TUILogHandler(self.console)
-        oas_logger = logging.getLogger("oas")
-        oas_logger.addHandler(self.log_handler)
+        root_logger = logging.getLogger()
+        root_logger.addHandler(self.log_handler)
 
         # Subscriptions
         self.event_manager.subscribe("assistant.message", self.handle_assistant_message)

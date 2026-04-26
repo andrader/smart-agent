@@ -42,7 +42,7 @@ async def main():
         async with await client.create_session(
             model="gpt-4.1", on_permission_request=PermissionHandler.approve_all
         ) as session:
-            # Initialize TUI
+            # Initialize TUI v2
             tui = TUIHandler(client, session, event_manager)
 
             # Run TUI (this blocks until user exits)
@@ -58,7 +58,12 @@ async def main():
 
 
 if __name__ == "__main__":
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
     try:
-        asyncio.run(main())
+        loop.run_until_complete(main())
     except KeyboardInterrupt:
-        pass
+        logger.info("KeyboardInterrupt received, shutting down...")
+    finally:
+        # Give some time for background tasks to finish or be cancelled
+        loop.close()
