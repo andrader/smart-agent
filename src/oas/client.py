@@ -15,8 +15,7 @@ class ClientManager:
 
         # Initialize SubprocessConfig with the token and explicit CLI path
         config = SubprocessConfig(
-            github_token=self.github_token,
-            cli_path="/opt/homebrew/bin/copilot"
+            github_token=self.github_token, cli_path="/opt/homebrew/bin/copilot"
         )
 
         # Initialize the CopilotClient

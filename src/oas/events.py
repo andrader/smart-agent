@@ -12,6 +12,8 @@ class Event(BaseModel):
     type: str
     timestamp: datetime = Field(default_factory=datetime.now)
     source: str = "system"
+    session_id: Optional[str] = None
+    data: Dict[str, Any] = Field(default_factory=dict)
 
 
 class EventManager:

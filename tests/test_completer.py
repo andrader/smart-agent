@@ -1,11 +1,11 @@
-import pytest
 from prompt_toolkit.document import Document
 from src.oas.ui.completer import OASCompleter
 import os
 
+
 def test_slash_command_completion():
     completer = OASCompleter()
-    
+
     # Test start of slash command
     doc = Document("/")
     completions = list(completer.get_completions(doc, None))
@@ -21,6 +21,7 @@ def test_slash_command_completion():
     texts = [c.text for c in completions]
     assert "/exit" in texts
     assert "/debug" not in texts
+
 
 def test_file_tag_completion(tmp_path):
     # Change directory to tmp_path to test relative path completions
@@ -61,6 +62,7 @@ def test_file_tag_completion(tmp_path):
         assert "test_file.txt" in texts
     finally:
         os.chdir(original_dir)
+
 
 def test_no_completion():
     completer = OASCompleter()
