@@ -13,6 +13,7 @@ class OASCompleter(Completer):
         "/debug": "Toggle debug log visibility",
         "/clear": "Clear terminal screen",
         "/models": "List available models",
+        "/tasks": "List background agents and status",
     }
 
     def get_completions(self, document, complete_event):

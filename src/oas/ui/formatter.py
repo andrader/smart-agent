@@ -17,12 +17,35 @@ class TUIFormatter:
         """
         if role == "assistant":
             return Panel(
-                Text(content, style="green"), border_style="blue", expand=False
+                Text(content, style="green"), border_style="blue", expand=True
             )
         elif role == "user":
             return f"[bold cyan]You:[/bold cyan] {content}"
 
         return f"{role}: {content}"
+
+    def format_tool_call(self, kind: str, detail: str) -> RenderableType:
+        """
+        Formats a tool call notification as a compact panel.
+        """
+        return Panel(
+            Text(f"⚙ {kind}: {detail}", style="cyan"),
+            title="Tool Call",
+            border_style="yellow",
+            expand=True,
+        )
+
+    def format_subagent_event(self, agent: str, status: str) -> RenderableType:
+        """
+        Formats a subagent lifecycle event as a compact panel.
+        """
+        icon = "🚀" if status == "started" else "✅" if status == "completed" else "❌"
+        return Panel(
+            Text(f"{icon} {agent} {status}", style="magenta"),
+            title="Subagent",
+            border_style="magenta",
+            expand=True,
+        )
 
     def format_log(self, record: logging.LogRecord) -> str:
         """
