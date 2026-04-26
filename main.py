@@ -1,6 +1,60 @@
-def main():
-    print("Hello from smart-agent!")
+import asyncio
+import logging
+from src.oas.client import ClientManager
+from src.oas.events import EventManager
+from src.oas.memory.manager import MemoryManager
+from src.oas.agents.memory_cleaner import MemoryCleaner
+from src.oas.agents.proactive import ProactiveAssistant
+from src.oas.ui.tui import TUIHandler
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    filename="oas.log",
+)
+logger = logging.getLogger(__name__)
+
+
+async def main():
+    logger.info("Starting OAS...")
+
+    # Initialize Core Components
+    event_manager = EventManager()
+    memory_manager = MemoryManager(db_url="sqlite+aiosqlite:///oas_memory.db")
+    await memory_manager.init_db()
+
+    # Start Event Loop
+    event_loop_task = asyncio.create_task(event_manager.start())
+
+    # Initialize Subagents
+    memory_cleaner = MemoryCleaner(event_manager, memory_manager)
+    proactive_assistant = ProactiveAssistant(event_manager)
+
+    # Start Subagents
+    memory_cleaner.start()
+    proactive_assistant.start()
+
+    # Start Copilot Client and Session
+    async with ClientManager() as client:
+        async with await client.create_session(model="gpt-4o") as session:
+            # Initialize TUI
+            tui = TUIHandler(client, session, event_manager)
+
+            # Run TUI (this blocks until user exits)
+            await tui.run()
+
+    # Cleanup
+    memory_cleaner.stop()
+    proactive_assistant.stop()
+    await event_manager.stop()
+    await event_loop_task
+
+    logger.info("OAS stopped.")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
